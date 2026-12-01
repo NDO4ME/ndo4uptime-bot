@@ -65,7 +65,7 @@ Put it behind Caddy for HTTPS with the ready-made [`deploy/Caddyfile`](deploy/Ca
 
 ## Highlights in 1.8
 
-- **AI incident assistant (Groq, free tier)**: when a monitor is confirmed down, a model writes a neutral corporate-tone notice for your status pages and a short English analysis for your webhooks (`analysis` event, after the DOWN alert). Down only, never on recovery. Primary `qwen/qwen3.8-27b`, automatic fallback to `openai/gpt-oss-20b`. Private by default: names only, IPs/hosts/URLs are stripped before and after the model. Set `-e NDO4_GROQ_API_KEY=gsk_…` or paste the key in Settings; it is stored encrypted, never shown again, and changing it needs your password.
+- **AI incident assistant (Groq, free tier)**: when a monitor is confirmed down, a model writes a neutral corporate-tone notice for your status pages and a short English analysis for your webhooks. The analysis **replaces** the plain DOWN message (one alert, not two; the plain DOWN is sent if the assistant cannot answer within 45 s). Per monitor you can list a few extra `tcp`/`ping`/`http` checks that run when it goes down, so the assistant can tell a local fault from a network-wide one. Down only, never on recovery. Primary `qwen/qwen3.8-27b`, automatic fallback to `openai/gpt-oss-20b`. Private by default: names only, IPs/hosts/URLs are stripped before and after the model. Set `-e NDO4_GROQ_API_KEY=gsk_…` or paste the key in Settings; it is stored encrypted, never shown again, and changing it needs your password.
 
 ## Highlights in 1.7
 

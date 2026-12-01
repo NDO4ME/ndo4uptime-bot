@@ -689,8 +689,9 @@ fn monitor_form(
                             }
                             p.hint { "A failed check turns the monitor yellow and is re-checked quickly. It is declared DOWN — and your notifications fire — only after this many consecutive failures; one success resets the count. " b { "0" } " uses the default from Settings (currently " (dflt) ")." }
                             label.field { span.lbl { "Slow response limit (ms)" } input type="number" name="slow_ms" value=(m.slow_ms) min="0" max="60000"; span.hint { "0 disables. A response slower than this counts as a failed check, so it goes through the same confirmation as an outage. Must be below the timeout." } }
-                            label.check { input type="checkbox" name="ai_on" value="1" checked[m.ai_on]; span { "AI incident assistant" span.hint { "When this monitor goes DOWN and the assistant is enabled in Settings, it writes a neutral status-page statement and a short operator analysis." } } }
-                            label.field { span.lbl { "Notes for the assistant" } textarea name="ai_note" rows="4" maxlength="800" placeholder="e.g. Customer portal on a single VM behind Cloudflare; database is a managed Postgres; nightly backup at 02:00." { (m.ai_note) } span.hint { "Optional short summary of the system, in any language. Used only to make the analysis specific. With the privacy lock on, IPs, hosts and URLs are stripped from it before anything leaves this server." } }
+                            label.check { input type="checkbox" name="ai_on" value="1" checked[m.ai_on]; span { "AI incident assistant" span.hint { "When this monitor goes DOWN and the assistant is enabled in Settings, it writes a neutral status-page statement and a short operator analysis that is sent as the DOWN alert." } } }
+                                            label.field { span.lbl { "Notes for the assistant" } textarea name="ai_note" rows="4" maxlength="1200" placeholder="e.g. Customer portal on a single VM behind Cloudflare; database is a managed Postgres. If both Internet checks fail too, the whole network is down; if only this service fails, say it is isolated." { (m.ai_note) } span.hint { "Optional short summary of the system and how to read the extra checks below, in any language. With the privacy lock on, IPs, hosts and URLs are stripped from it before anything leaves this server." } }
+                            label.field { span.lbl { "Extra checks for the assistant" } textarea name="ai_checks" rows="4" maxlength="1200" spellcheck="false" placeholder="tcp 1.1.1.1:443 Internet via Cloudflare\nping 192.168.1.1 Office router\nhttp https://example.org Third-party site" { (m.ai_checks) } span.hint { "Up to 6 lines: " code { "tcp host:port" } ", " code { "ping host" } " or " code { "http https://address" } ", then an optional label. They run once, in parallel, only when this monitor is confirmed DOWN, and the assistant gets the results to tell a local fault from a wider one. It cannot run anything that is not listed here." } }
                             label.field { span.lbl { "Network" }
                                 select name="net" {
                                     option value="0" selected[m.net == 0] { "Automatic" }
@@ -746,7 +747,15 @@ fn parse_monitor(f: &Form, id: i64) -> Monitor {
         .get("ai_note")
         .chars()
         .filter(|c| !c.is_control() || matches!(c, '\n'))
-        .take(800)
+        .take(1200)
+        .collect::<String>()
+        .trim()
+        .to_string();
+    m.ai_checks = f
+        .get("ai_checks")
+        .chars()
+        .filter(|c| !c.is_control() || matches!(c, '\n'))
+        .take(1200)
         .collect::<String>()
         .trim()
         .to_string();
@@ -777,7 +786,7 @@ fn parse_monitor(f: &Form, id: i64) -> Monitor {
     m
 }
 
-fn valid_host(h: &str) -> bool {
+pub(crate) fn valid_host(h: &str) -> bool {
     !h.is_empty()
         && h.len() <= 253
         && !h.starts_with('-') // never mistaken for a command-line option by `tailscale ping`
@@ -853,6 +862,7 @@ fn validate(m: &Monitor) -> Result<(), String> {
                 .into(),
         );
     }
+    crate::aicheck::parse(&m.ai_checks)?;
     if !(0..=2).contains(&m.net) {
         return Err("Unknown network route.".into());
     }

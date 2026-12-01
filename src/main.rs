@@ -1,4 +1,5 @@
 mod ai;
+mod aicheck;
 mod auth;
 mod checks;
 mod db;
@@ -248,6 +249,7 @@ async fn main() {
     });
     app.db.sessions_gc();
     tokio::spawn(sched::run(app.clone()));
+    ai::resume(&app);
     tokio::spawn(tunnel::run(app.clone()));
     tokio::spawn(tunnel::updater(app.clone()));
     tokio::spawn(tailscale::run(app.clone()));

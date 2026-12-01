@@ -1,4 +1,12 @@
 # Changelog
+## 1.12.0
+- **One alert instead of two.** With the AI assistant on, the DOWN message now carries the assistant's analysis and is sent once; the separate follow-up `analysis` event is gone. The DOWN message waits at most 45 s for the assistant and falls back to the plain DOWN message (no quota, Groq down, timeout), so an alert is never lost. If the monitor recovers while it waits, DOWN and UP go out at once, in order.
+- **No more cut-off texts.** Replies stopped by the token limit are trimmed to whole sentences, analyses are limited to 4–7 sentences / 900 characters and always end on a full sentence, and the model is told the length to aim for.
+- **Extra checks for the assistant.** Per monitor, up to six `tcp`, `ping` or `http` checks (monitor edit page) run once when it goes down and their results are given to the assistant next to the failure, so with a note like "if the Cloudflare check passes too, only this service is down" it can tell a local fault from a network-wide one. Only the operator-written list can run (the model never chooses a target); with the privacy lock on it sees labels and pass/fail only.
+- A DOWN message waiting for the assistant is also kept in the database: if the container restarts in those 45 seconds it is sent, plain, right after start-up. A monitor that is edited, paused or deleted while its message waits does not send a stale DOWN.
+- The daily AI cap now counts every request to Groq (retries and the fallback model included), default 300; at the cap the plain DOWN message is sent. A monitor muted while its message waits sends nothing.
+- Notes for the assistant may now be 1200 characters.
+- Dependency security updates: `url` 2.5.9 and `cookie` 0.18.3 (RUSTSEC-2026-0592, RUSTSEC-2026-0594).
 ## 1.11.1
 - Security review pass over the status pages, sign-in and admin code (every finding checked in the code before changing anything).
 - Public live streams: at most 16 open per client address (a single client could previously hold all 256 slots). Loopback peers are exempt, since behind a proxy that hides the visitor address they are all the same peer.

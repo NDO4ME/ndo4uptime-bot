@@ -171,6 +171,13 @@ async fn check_once(app: &Arc<App>, m: Monitor) -> Option<Duration> {
     }
     let threshold = app.db.threshold(&cur);
     let step = decide(cur.status, cur.fails, ok, threshold);
+    // Recovery: a DOWN message still waiting for the AI assistant is taken before the state
+    // changes, so exactly one of the two (this code, or the assistant) sends it.
+    let waiting = if step.event == Some("up") {
+        crate::ai::take_held(app, m.id)
+    } else {
+        None
+    };
     app.db.add_beat(m.id, ok, i64::from(step.soft), ms, &msg);
     if step.status != cur.status {
         app.db.set_state(m.id, step.status, step.fails, Some(now()));
@@ -185,18 +192,30 @@ async fn check_once(app: &Arc<App>, m: Monitor) -> Option<Duration> {
             app.db.open_incident(m.id);
             // A muted monitor is tracked visually (and in the incident history) but sends nothing.
             let alert = !muted(&cur);
+            let checks = (step.fails, threshold);
+            let mut held = None;
             if alert {
                 app.db.set_alerted(m.id, true);
-                notify(app, &cur, "down", &msg, ms, (step.fails, threshold));
+                // With the AI assistant on, the one DOWN message is sent by it, carrying its text
+                // (and falling back to the plain message); otherwise it goes out right now.
+                held = crate::ai::hold(app, &cur, &msg, ms, checks);
+                if held.is_none() {
+                    notify(app, &cur, "down", &msg, ms, checks);
+                }
             }
-            crate::ai::on_down(app, &cur, &msg, ms, (step.fails, threshold), alert);
+            crate::ai::on_down(app, &cur, &msg, ms, checks, alert, held);
         }
         Some(event) => {
             app.db.close_incident(m.id);
+            // A DOWN message still waiting for the assistant goes out now, before this recovery.
             if cur.alerted {
                 app.db.set_alerted(m.id, false);
                 if !muted(&cur) {
-                    notify(app, &cur, event, &msg, ms, (step.fails, threshold));
+                    let checks = (step.fails, threshold);
+                    match waiting {
+                        Some(h) if event == "up" => notify_pair(app, &cur, &h, &msg, ms, checks),
+                        _ => notify(app, &cur, event, &msg, ms, checks),
+                    }
                 }
             }
         }
@@ -228,6 +247,36 @@ fn notify(
         let app = app.clone();
         let p = payload(event, Some(m), msg, ms, Some(checks), h.detail && !lock);
         tokio::spawn(async move { deliver(&app, &h, &p).await });
+    }
+}
+
+/// DOWN followed by UP for a monitor that recovered while its DOWN message was still waiting for
+/// the AI assistant. Per channel the two are sent one after the other, so they arrive in order.
+fn notify_pair(
+    app: &Arc<App>,
+    m: &Monitor,
+    down: &crate::ai::Held,
+    up_msg: &str,
+    up_ms: Option<i64>,
+    up_checks: (i64, i64),
+) {
+    let lock = app.db.privacy_lock();
+    for h in app.db.webhooks_for(m) {
+        let detail = h.detail && !lock;
+        let d = payload(
+            "down",
+            Some(m),
+            &down.msg,
+            down.ms,
+            Some(down.checks),
+            detail,
+        );
+        let u = payload("up", Some(m), up_msg, up_ms, Some(up_checks), detail);
+        let app = app.clone();
+        tokio::spawn(async move {
+            deliver(&app, &h, &d).await;
+            deliver(&app, &h, &u).await;
+        });
     }
 }
 
